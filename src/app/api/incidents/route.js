@@ -46,6 +46,125 @@ function isValidDate(value) {
   );
 }
 
+// GET: Mengambil daftar insiden dengan filter.
+export async function GET(request) {
+  const token = request.cookies.get(COOKIE_NAME)?.value;
+
+  try {
+    const user = await getAuthenticatedUser(token);
+
+    if (!user) {
+      return responseError('Autentikasi diperlukan.', 401);
+    }
+
+    const searchParams = request.nextUrl.searchParams;
+
+    const status = searchParams.get('status');
+    const severity = searchParams.get('severity');
+    const regionIdParam = searchParams.get('region_id');
+    const search = searchParams.get('q')?.trim() || '';
+
+    const allowedStatuses = [
+      'Dilaporkan',
+      'Diverifikasi',
+      'Dalam Penanganan',
+      'Selesai',
+      'Ditolak',
+    ];
+
+    const allowedSeverities = ['Rendah', 'Sedang', 'Tinggi'];
+
+    if (status && !allowedStatuses.includes(status)) {
+      return responseError('Filter status tidak valid.', 400);
+    }
+
+    if (severity && !allowedSeverities.includes(severity)) {
+      return responseError('Filter keparahan tidak valid.', 400);
+    }
+
+    let regionId = null;
+
+    if (regionIdParam !== null) {
+      if (!/^[1-9]\d*$/.test(regionIdParam)) {
+        return responseError('Filter ID wilayah tidak valid.', 400);
+      }
+
+      regionId = Number(regionIdParam);
+
+      if (!Number.isSafeInteger(regionId)) {
+        return responseError('Filter ID wilayah tidak valid.', 400);
+      }
+    }
+
+    if (search.length > 100) {
+      return responseError('Pencarian maksimal 100 karakter.', 400);
+    }
+
+    const conditions = [];
+    const values = [];
+
+    if (status) {
+      values.push(status);
+      conditions.push(`i.status = $${values.length}`);
+    }
+
+    if (severity) {
+      values.push(severity);
+      conditions.push(`i.severity = $${values.length}`);
+    }
+
+    if (regionId !== null) {
+      values.push(regionId);
+      conditions.push(`i.region_id = $${values.length}`);
+    }
+
+    if (search) {
+      values.push(`%${search}%`);
+      conditions.push(
+        `(i.title ILIKE $${values.length}
+          OR i.location_name ILIKE $${values.length})`
+      );
+    }
+
+    const whereClause =
+      conditions.length > 0
+        ? `WHERE ${conditions.join(' AND ')}`
+        : '';
+
+    const result = await pool.query(
+      `SELECT
+         i.*,
+         r.name AS region_name,
+         u.name AS created_by_name
+       FROM incidents i
+       JOIN regions r ON r.id = i.region_id
+       JOIN users u ON u.id = i.created_by
+       ${whereClause}
+       ORDER BY i.incident_date DESC, i.created_at DESC`,
+      values
+    );
+
+    return NextResponse.json(
+      {
+        success: true,
+        message: 'Daftar insiden berhasil diambil.',
+        total: result.rowCount,
+        data: result.rows,
+      },
+      {
+        headers: {
+          'Cache-Control': 'no-store',
+        },
+      }
+    );
+  } catch (error) {
+    console.error('Get incidents error:', error);
+
+    return responseError('Terjadi kesalahan pada server.', 500);
+  }
+}
+
+// POST: Membuat insiden baru.
 export async function POST(request) {
   if (!isSameOriginRequest(request)) {
     return responseError('Asal request tidak diizinkan.', 403);
