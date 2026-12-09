@@ -1,60 +1,85 @@
-import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import pool from '@/lib/db';
 import { createSession } from '@/lib/session';
-import { isSameOriginRequest } from '@/lib/security';
+import { getClientIp, isSameOriginRequest } from '@/lib/security';
+import { errorResponse, jsonResponse, readJsonObject } from '@/lib/http';
+import {
+  checkRateLimit,
+  registerFailure,
+  resetRateLimit,
+} from '@/lib/rate-limit';
+
+// Cost factor yang sama dengan scripts/create-petugas.js.
+const BCRYPT_COST = 12;
+
+// Pembatasan percobaan GAGAL dalam satu jendela waktu.
+const WINDOW_MS = 15 * 60 * 1000;
+const MAX_FAILURES_PER_EMAIL = 10;
+const MAX_FAILURES_PER_IP = 30;
+
+const GENERIC_AUTH_ERROR = 'Email atau password salah.';
+
+// Hash palsu dengan cost yang sama, dipakai agar waktu respons untuk email
+// yang tidak terdaftar sama dengan email terdaftar (mencegah user enumeration
+// lewat selisih waktu).
+let dummyHashPromise;
+
+function getDummyHash() {
+  dummyHashPromise ??= bcrypt.hash(crypto.randomUUID(), BCRYPT_COST);
+
+  return dummyHashPromise;
+}
 
 export async function POST(request) {
   if (!isSameOriginRequest(request)) {
-    return NextResponse.json(
-      { success: false, message: 'Asal request tidak diizinkan.' },
-      { status: 403 }
-    );
+    return errorResponse('Asal request tidak diizinkan.', 403);
   }
 
   try {
-    let body;
+    const parsed = await readJsonObject(request);
 
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json(
-        { success: false, message: 'Format request tidak valid.' },
-        { status: 400 }
-      );
+    if (parsed.error) {
+      return parsed.error;
     }
 
-    if (!body || typeof body !== 'object' || Array.isArray(body)) {
-      return NextResponse.json(
-        { success: false, message: 'Format request tidak valid.' },
-        { status: 400 }
-      );
-    }
+    const body = parsed.body;
 
     const email =
-      typeof body.email === 'string'
-        ? body.email.trim().toLowerCase()
-        : '';
+      typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
 
-    const password =
-      typeof body.password === 'string'
-        ? body.password
-        : '';
+    const password = typeof body.password === 'string' ? body.password : '';
 
+    // bcrypt hanya memakai 72 BYTE pertama; hitung byte, bukan karakter.
     if (
       !email ||
       !password ||
       email.length > 254 ||
-      password.length > 72
+      Buffer.byteLength(password, 'utf8') > 72
     ) {
-      return NextResponse.json(
-        { success: false, message: 'Email atau password salah.' },
-        { status: 400 }
+      return errorResponse(GENERIC_AUTH_ERROR, 400);
+    }
+
+    const emailKey = `login:email:${email}`;
+    const ipKey = `login:ip:${getClientIp(request)}`;
+
+    const emailLimit = checkRateLimit(emailKey, MAX_FAILURES_PER_EMAIL);
+    const ipLimit = checkRateLimit(ipKey, MAX_FAILURES_PER_IP);
+
+    if (emailLimit.limited || ipLimit.limited) {
+      const retryAfter = Math.max(
+        emailLimit.retryAfterSeconds,
+        ipLimit.retryAfterSeconds
+      );
+
+      return errorResponse(
+        'Terlalu banyak percobaan login. Coba lagi nanti.',
+        429,
+        { 'Retry-After': String(retryAfter) }
       );
     }
 
     const result = await pool.query(
-      `SELECT id, name, email, password_hash, role
+      `SELECT id, name, email, password_hash, role, is_active
        FROM users
        WHERE lower(email) = $1
        LIMIT 1`,
@@ -63,57 +88,43 @@ export async function POST(request) {
 
     const user = result.rows[0];
 
-    if (!user || user.role !== 'petugas') {
-      return NextResponse.json(
-        { success: false, message: 'Email atau password salah.' },
-        { status: 401 }
-      );
-    }
-
+    // Selalu jalankan bcrypt, termasuk saat user tidak ada.
     const passwordValid = await bcrypt.compare(
       password,
-      user.password_hash
+      user ? user.password_hash : await getDummyHash()
     );
 
-    if (!passwordValid) {
-      return NextResponse.json(
-        { success: false, message: 'Email atau password salah.' },
-        { status: 401 }
+    if (!user || user.role !== 'petugas' || !passwordValid) {
+      registerFailure(emailKey, WINDOW_MS);
+      registerFailure(ipKey, WINDOW_MS);
+
+      return errorResponse(GENERIC_AUTH_ERROR, 401);
+    }
+
+    // Hanya diungkapkan setelah password terbukti benar.
+    if (!user.is_active) {
+      return errorResponse(
+        'Akun tidak aktif. Hubungi administrator.',
+        403
       );
     }
+
+    resetRateLimit(emailKey);
 
     await createSession(user);
 
-    return NextResponse.json(
-      {
-        success: true,
-        message: 'Login berhasil.',
-        user: {
-          id: user.id,
-          name: user.name,
-          role: user.role,
-        },
+    return jsonResponse({
+      success: true,
+      message: 'Login berhasil.',
+      user: {
+        id: user.id,
+        name: user.name,
+        role: user.role,
       },
-      {
-        headers: {
-          'Cache-Control': 'no-store',
-        },
-      }
-    );
+    });
   } catch (error) {
     console.error('Login error:', error);
 
-    return NextResponse.json(
-      {
-        success: false,
-        message: 'Terjadi kesalahan pada server.',
-      },
-      {
-        status: 500,
-        headers: {
-          'Cache-Control': 'no-store',
-        },
-      }
-    );
+    return errorResponse('Terjadi kesalahan pada server.', 500);
   }
 }

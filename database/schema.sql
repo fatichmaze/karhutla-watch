@@ -1,5 +1,14 @@
 -- =====================================================================
--- KARHUTLA WATCH 
+-- KARHUTLA WATCH - Skema database PostgreSQL (6 tabel)
+--
+-- Untuk database BARU yang masih kosong:
+--   psql "$DATABASE_URL" -f database/schema.sql
+--   psql "$DATABASE_URL" -f database/seed.sql
+--
+-- File ini tidak berisi DROP, sehingga menjalankannya pada database yang
+-- sudah berisi hanya menghasilkan error "already exists" tanpa mengubah
+-- data. Perubahan skema untuk database yang sudah ada diberikan sebagai
+-- file idempoten di database/migrations/.
 -- =====================================================================
 
 -- ---------------------------------------------------------------------
@@ -32,6 +41,7 @@ CREATE TABLE users (
     email          VARCHAR(255) NOT NULL,
     password_hash  VARCHAR(255) NOT NULL,
     role           VARCHAR(20)  NOT NULL DEFAULT 'petugas',
+    is_active      BOOLEAN      NOT NULL DEFAULT TRUE,
     created_at     TIMESTAMPTZ  NOT NULL DEFAULT now(),
     CONSTRAINT users_role_check CHECK (role = 'petugas')
 );

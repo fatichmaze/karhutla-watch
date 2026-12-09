@@ -6,7 +6,10 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "create:petugas": "node scripts/create-petugas.js",
+    "import:firms": "node scripts/import-firms.js",
+    "test:api": "node scripts/api-smoke-test.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

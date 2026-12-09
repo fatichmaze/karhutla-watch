@@ -1,36 +1,43 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://github.com/vercel/next.js/tree/canary/packages/create-next-app).
+# Karhutla Watch
 
-## Getting Started
+Sistem monitoring hotspot dan informasi kejadian kebakaran hutan dan lahan (Sulawesi Selatan) berbasis web.
 
-First, run the development server:
+> Prototipe akademik. Bukan sistem peringatan dini resmi dan bukan prediksi kebakaran.
+
+Stack: Next.js (App Router, Route Handlers), JavaScript, PostgreSQL (`pg`), `bcryptjs`, `jose`.
+
+## Menjalankan backend secara lokal
 
 ```bash
+npm install
+createdb karhutla_watch
+psql "postgres://USER:PASS@localhost:5432/karhutla_watch" -f database/schema.sql
+psql "postgres://USER:PASS@localhost:5432/karhutla_watch" -f database/seed.sql
+cp .env.example .env.local        # isi DATABASE_URL dan SESSION_SECRET
+npm run create:petugas            # buat akun petugas (interaktif)
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Cek koneksi: `GET http://localhost:3000/api/health/db`.
 
-You can start editing the page by modifying `app/page.js`. The page auto-updates as you edit the file.
+## Dokumentasi
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- [docs/API.md](docs/API.md) — endpoint, parameter, request/response, status HTTP, aturan status & publikasi.
+- [docs/DATABASE.md](docs/DATABASE.md) — ERD, tabel, constraint, prosedur import hotspot NASA FIRMS.
 
-## Learn More
+## Skrip
 
-To learn more about Next.js, take a look at the following resources:
+| Perintah | Fungsi |
+|---|---|
+| `npm run create:petugas` | Membuat akun petugas (password di-hash bcrypt) |
+| `npm run import:firms -- --csv ... --boundaries ... [--dry-run]` | Import hotspot dari CSV NASA FIRMS |
+| `npm run test:api` | Uji end-to-end API terhadap server yang berjalan (**menulis data uji**; hanya untuk DB lokal, lihat komentar di `scripts/api-smoke-test.mjs`) |
+| `npm run lint` / `npm run build` | ESLint / production build |
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Pembagian endpoint
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- **Publik** (tanpa login, hanya data yang boleh tampil): `/api/public/*`.
+- **Administratif** (cookie session petugas): `/api/incidents`, `/api/hotspots`, `/api/alerts`.
+- **Auth**: `/api/auth/login|logout|me`.
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Catatan: `README-awal.md` adalah README sebelumnya dan dibiarkan apa adanya.

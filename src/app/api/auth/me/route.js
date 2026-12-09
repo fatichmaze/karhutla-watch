@@ -1,15 +1,11 @@
-import { NextResponse } from 'next/server';
-import { getAuthenticatedUser } from '@/lib/auth';
-
-const COOKIE_NAME = 'karhutla_session';
+import { authenticateRequest } from '@/lib/auth';
+import { jsonResponse } from '@/lib/http';
 
 export async function GET(request) {
-  const token = request.cookies.get(COOKIE_NAME)?.value;
-
   try {
-    const user = await getAuthenticatedUser(token);
+    const user = await authenticateRequest(request);
 
-    return NextResponse.json({
+    return jsonResponse({
       success: true,
       authenticated: Boolean(user),
       user,
@@ -17,7 +13,7 @@ export async function GET(request) {
   } catch (error) {
     console.error('Session check error:', error);
 
-    return NextResponse.json(
+    return jsonResponse(
       {
         success: false,
         authenticated: false,

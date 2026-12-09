@@ -1,7 +1,7 @@
 import { SignJWT, jwtVerify } from 'jose';
 import { cookies } from 'next/headers';
 
-const COOKIE_NAME = 'karhutla_session';
+export const COOKIE_NAME = 'karhutla_session';
 const SESSION_DURATION = 8 * 60 * 60;
 
 const secret = process.env.SESSION_SECRET;
