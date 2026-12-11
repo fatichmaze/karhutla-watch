@@ -8,7 +8,7 @@ DBMS: PostgreSQL 14+. Enam tabel. File sumber: `database/schema.sql` (struktur),
 ## Menyiapkan database lokal
 
 ```bash
-createdb karhutla_watch
+createdb karhutla_watch_db
 psql "$DATABASE_URL" -f database/schema.sql
 psql "$DATABASE_URL" -f database/seed.sql        # 1 provinsi + 21 kabupaten + 3 kota
 cp .env.example .env.local                       # isi DATABASE_URL dan SESSION_SECRET
@@ -110,23 +110,23 @@ Semua PK berupa `INTEGER GENERATED ALWAYS AS IDENTITY`. Semua FK memakai
 
 ## Constraint penting
 
-| Tabel | Constraint | Aturan |
-|---|---|---|
-| regions | `regions_type_name_unique` | `(type, name)` unik |
-| regions | `regions_parent_check` | provinsi tanpa induk; kab/kota wajib punya induk |
-| users | `users_email_lower_unique` | email unik tanpa beda huruf besar/kecil |
-| users | `users_role_check` | role hanya `petugas` |
-| hotspots | `hotspots_confidence_check` | 0–100 atau NULL |
-| hotspots | `hotspots_dedup_unique` | `(source, latitude, longitude, detected_at)` unik → import ulang aman |
-| incidents | `incidents_status_check` | 5 status yang sah |
-| incidents | `incidents_published_status_check` | dipublikasikan hanya bila status Diverifikasi / Dalam Penanganan / Selesai |
-| incidents | `incidents_published_at_check` | `published_at` terisi ⇔ `is_published` |
-| incidents | `incidents_rejection_reason_check` | alasan wajib bila Ditolak, wajib kosong bila bukan |
-| incidents | `source_hotspot_id UNIQUE` | satu hotspot maksimal untuk satu insiden |
-| incident_status_history | `history_note_required_check` | catatan wajib untuk → Ditolak dan → Dilaporkan (selain baris awal) |
-| incident_status_history | `history_status_changed_check` | status sebelum ≠ sesudah |
-| alerts | `alerts_level_check` | `Waspada` atau `Siaga` |
-| alerts | `alerts_period_check` | `end_at > start_at` |
+| Tabel                   | Constraint                         | Aturan                                                                     |
+| ----------------------- | ---------------------------------- | -------------------------------------------------------------------------- |
+| regions                 | `regions_type_name_unique`         | `(type, name)` unik                                                        |
+| regions                 | `regions_parent_check`             | provinsi tanpa induk; kab/kota wajib punya induk                           |
+| users                   | `users_email_lower_unique`         | email unik tanpa beda huruf besar/kecil                                    |
+| users                   | `users_role_check`                 | role hanya `petugas`                                                       |
+| hotspots                | `hotspots_confidence_check`        | 0–100 atau NULL                                                            |
+| hotspots                | `hotspots_dedup_unique`            | `(source, latitude, longitude, detected_at)` unik → import ulang aman      |
+| incidents               | `incidents_status_check`           | 5 status yang sah                                                          |
+| incidents               | `incidents_published_status_check` | dipublikasikan hanya bila status Diverifikasi / Dalam Penanganan / Selesai |
+| incidents               | `incidents_published_at_check`     | `published_at` terisi ⇔ `is_published`                                     |
+| incidents               | `incidents_rejection_reason_check` | alasan wajib bila Ditolak, wajib kosong bila bukan                         |
+| incidents               | `source_hotspot_id UNIQUE`         | satu hotspot maksimal untuk satu insiden                                   |
+| incident_status_history | `history_note_required_check`      | catatan wajib untuk → Ditolak dan → Dilaporkan (selain baris awal)         |
+| incident_status_history | `history_status_changed_check`     | status sebelum ≠ sesudah                                                   |
+| alerts                  | `alerts_level_check`               | `Waspada` atau `Siaga`                                                     |
+| alerts                  | `alerts_period_check`              | `end_at > start_at`                                                        |
 
 Index: `hotspots(detected_at)`, `hotspots(region_id, detected_at)`,
 `incidents(incident_date)`, `incidents(region_id, incident_date)`,
@@ -138,13 +138,13 @@ Index: `hotspots(detected_at)`, `hotspots(region_id, detected_at)`,
 
 **Perubahan status** (diterapkan API, `src/lib/incident-rules.js`):
 
-| Dari | Boleh ke |
-|---|---|
-| Dilaporkan | Diverifikasi, Ditolak |
-| Diverifikasi | Dalam Penanganan, Selesai, Dilaporkan, Ditolak |
-| Dalam Penanganan | Selesai |
-| Selesai | — (final) |
-| Ditolak | Dilaporkan |
+| Dari             | Boleh ke                                       |
+| ---------------- | ---------------------------------------------- |
+| Dilaporkan       | Diverifikasi, Ditolak                          |
+| Diverifikasi     | Dalam Penanganan, Selesai, Dilaporkan, Ditolak |
+| Dalam Penanganan | Selesai                                        |
+| Selesai          | — (final)                                      |
+| Ditolak          | Dilaporkan                                     |
 
 Ke **Ditolak** dan ke **Dilaporkan** wajib catatan, dan publikasi otomatis dicabut.
 
@@ -167,3 +167,24 @@ npm run import:firms -- --csv firms.csv --boundaries kabkota-sulsel.geojson
 Perilaku: waktu = `acq_date` + `acq_time` (UTC); duplikat dilewati; titik di luar poligon dilewati dan dihitung; satu transaksi (gagal = tidak ada yang tersimpan).
 
 **Kolom confidence.** Kolom bertipe angka 0–100. MODIS memberi angka (disimpan apa adanya). **VIIRS memberi kategori `l/n/h`** (bukan angka); importer menyimpannya sebagai `NULL` dan melaporkan jumlahnya, tanpa mengarang konversi angka. Konsekuensi: filter `confidence_min/max` di API hanya berlaku pada baris bernilai angka.
+
+## Data Simulasi untuk Demonstrasi
+
+Selain data historis NASA FIRMS, KARHUTLA WATCH menyediakan dataset simulasi untuk kebutuhan pengujian dan demonstrasi akademik.
+
+File yang tersedia:
+
+| File                                         | Keterangan                                |
+| -------------------------------------------- | ----------------------------------------- |
+| `database/seed-demo.sql`                     | Data simulasi awal                        |
+| `database/hotspots-seed-demo.sql`            | 40 titik hotspot simulasi                 |
+| `database/simulated/hotspots-simulation.csv` | Dataset hotspot simulasi dalam format CSV |
+| `docs/DATASET-SIMULASI.md`                   | Dokumentasi dataset simulasi              |
+
+**Catatan penggunaan:**
+
+- Dataset simulasi bukan data kejadian kebakaran yang telah diverifikasi.
+- Data simulasi digunakan untuk pengujian API, visualisasi peta, dan demonstrasi sistem.
+- Data simulasi harus dibedakan dari data historis NASA FIRMS.
+- Seluruh demonstrasi menggunakan penanda `DATA_SIMULASI` atau `is_simulation` sesuai jenis datanya.
+- Jangan menganggap data simulasi sebagai informasi peringatan resmi.
